@@ -1,0 +1,1120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PathPilot</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout: a two-column workbench. The arena sits on the left, telemetry and tuning on the right.
+   Benchmark, pipeline and hardware export run full width underneath. Cool slate neutrals, one hi-vis orange for the robot. */
+:root{
+  --bg:#e8ecf0; --panel:#ffffff; --soft:#eef1f4; --ink:#10171e; --muted:#586674; --line:#d2d9e0;
+  --arena:#f4f6f8; --wall:#2a3540; --accent:#d94410; --on-accent:#ffffff; --path:#1769e0;
+  --ok:#12804f; --bad:#d02a38; --warn:#a85f00;
+  --font-display:'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
+  --font-body:'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0c1116; --panel:#151c23; --soft:#1c252e; --ink:#e7ecf1; --muted:#93a1ae; --line:#27323c;
+    --arena:#0f151b; --wall:#5b6c7e; --accent:#ff7a45; --on-accent:#1b0c04; --path:#5ea6ff;
+    --ok:#3ecf8e; --bad:#ff6b78; --warn:#ffb454; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0c1116; --panel:#151c23; --soft:#1c252e; --ink:#e7ecf1; --muted:#93a1ae; --line:#27323c;
+  --arena:#0f151b; --wall:#5b6c7e; --accent:#ff7a45; --on-accent:#1b0c04; --path:#5ea6ff;
+  --ok:#3ecf8e; --bad:#ff6b78; --warn:#ffb454; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 var(--font-body);
+  padding-block:20px 48px;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));
+  padding-right:max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap{max-width:1240px; margin:0 auto; display:grid; gap:20px}
+h1,h2,h3{font-family:var(--font-display); margin:0; text-wrap:balance}
+h1{font-size:30px; line-height:1.1; letter-spacing:-0.01em}
+h2{font-size:17px; margin-bottom:12px}
+p{margin:0}
+.head{display:flex; flex-wrap:wrap; gap:16px; align-items:center; justify-content:space-between}
+.brand{display:flex; gap:14px; align-items:center; min-width:0}
+.brand p{color:var(--muted); max-width:56ch; margin-top:2px}
+.logo{flex:none; width:44px; height:44px}
+.card{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; min-width:0}
+.work{display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:20px; align-items:start}
+.side{display:grid; gap:20px; min-width:0}
+@media (max-width:920px){ .work{grid-template-columns:minmax(0,1fr)} }
+
+.btn,.seg{
+  font:600 13px/1 var(--font-body); color:var(--ink); background:var(--soft);
+  border:1px solid var(--line); border-radius:8px; padding:9px 12px; cursor:pointer;
+}
+.btn:hover,.seg:hover{border-color:var(--muted)}
+.btn:focus-visible,.seg:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--path); outline-offset:2px}
+.btn.primary{background:var(--accent); color:var(--on-accent); border-color:var(--accent)}
+.btn.primary:hover{filter:brightness(1.06)}
+.seg[aria-pressed="true"]{background:var(--ink); color:var(--panel); border-color:var(--ink)}
+.modes,.group{display:flex; flex-wrap:wrap; gap:6px}
+select{
+  font:500 13px var(--font-body); color:var(--ink); background:var(--soft);
+  border:1px solid var(--line); border-radius:8px; padding:8px 10px;
+}
+.toolbar{display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin-bottom:12px}
+.arena{position:relative}
+#arena{
+  display:block; width:100%; height:auto; aspect-ratio:510/310; background:var(--arena);
+  border:1px solid var(--line); border-radius:8px; touch-action:none; cursor:crosshair;
+}
+.toast{
+  position:absolute; left:10px; bottom:10px; max-width:calc(100% - 20px); padding:8px 12px; border-radius:8px;
+  background:var(--ink); color:var(--panel); font-size:13px; opacity:0; transform:translateY(4px);
+  transition:opacity .15s, transform .15s; pointer-events:none;
+}
+.toast.show{opacity:1; transform:none}
+.runbar{display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; margin-top:12px}
+.runbar label{display:flex; gap:8px; align-items:center; font-size:13px; color:var(--muted)}
+.hint{margin-top:10px; font-size:13px; color:var(--muted)}
+.dpad{display:grid; grid-template-columns:repeat(3,40px); grid-template-rows:repeat(2,36px); gap:4px}
+.dpad[hidden]{display:none}
+.dpad button{padding:0; font-size:16px}
+.dpad .u{grid-column:2; grid-row:1}
+.dpad .l{grid-column:1; grid-row:2}
+.dpad .d{grid-column:2; grid-row:2}
+.dpad .r{grid-column:3; grid-row:2}
+
+.stats{display:grid; grid-template-columns:1fr 1fr; gap:12px 16px}
+.stat small{display:block; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted)}
+.stat b{font:600 17px var(--font-mono); font-variant-numeric:tabular-nums}
+.stat.wide{grid-column:1 / -1}
+.sens{display:flex; gap:14px; font:600 15px var(--font-mono); font-variant-numeric:tabular-nums}
+.sens span em{font-style:normal; color:var(--muted); font-weight:400; margin-right:4px}
+.pill{display:inline-block; padding:3px 10px; border-radius:99px; font:600 12px var(--font-body); border:1px solid currentColor}
+.pill.idle{color:var(--muted)} .pill.run{color:var(--accent)} .pill.ok{color:var(--ok)}
+.pill.bad{color:var(--bad)} .pill.warn{color:var(--warn)}
+.col-bad{color:var(--bad)}
+.tune{display:grid; gap:12px}
+.tune label{display:grid; grid-template-columns:1fr auto; gap:4px 8px; font-size:13px}
+.tune output{font:600 13px var(--font-mono)}
+.tune input[type=range]{grid-column:1 / -1; width:100%; accent-color:var(--accent)}
+#chart{display:block; width:100%; height:110px; background:var(--arena); border:1px solid var(--line); border-radius:8px}
+
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse; width:100%; min-width:560px; font-size:13px}
+th{text-align:left; font:600 11px var(--font-body); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); padding:8px 10px; border-bottom:1px solid var(--line)}
+td{padding:9px 10px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums}
+td.num{font-family:var(--font-mono)}
+.res-ok{color:var(--ok); font-weight:600}
+.res-bad{color:var(--bad); font-weight:600}
+.row-head{display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:4px}
+.row-head h2{margin:0}
+.muted{color:var(--muted); font-size:13px}
+
+.pipe{list-style:none; margin:12px 0 0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px}
+.pipe li{background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:12px; min-width:0}
+.pipe small{font:600 11px var(--font-mono); color:var(--accent)}
+.pipe h3{font-size:15px; margin:2px 0 4px}
+.pipe p{font-size:13px; color:var(--muted)}
+
+.actions{display:flex; flex-wrap:wrap; gap:8px; margin:12px 0}
+pre{
+  margin:0; padding:14px; background:var(--arena); border:1px solid var(--line); border-radius:8px;
+  font:12.5px/1.55 var(--font-mono); overflow:auto; max-height:360px; tab-size:2;
+}
+.sr{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="head">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 44 44" aria-hidden="true">
+        <rect x="1" y="1" width="42" height="42" rx="10" fill="var(--ink)"/>
+        <path d="M9 33 C 17 33, 15 15, 23 15 S 31 11, 35 11" fill="none" stroke="var(--path)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 5"/>
+        <circle cx="12" cy="31" r="5.5" fill="var(--accent)"/>
+        <path d="M15 31 l-4 -2.6 v5.2 z" fill="var(--panel)"/>
+        <rect x="31" y="8" width="7" height="7" rx="1.5" fill="var(--panel)"/>
+      </svg>
+      <div>
+        <h1>PathPilot</h1>
+        <p>Plan, drive and tune a differential-drive robot in your browser, then take the settings to a real Arduino chassis.</p>
+      </div>
+    </div>
+    <div class="modes" role="group" aria-label="Driving mode">
+      <button class="seg" data-mode="auto" aria-pressed="true">Planned</button>
+      <button class="seg" data-mode="reactive" aria-pressed="false">Sensors only</button>
+      <button class="seg" data-mode="manual" aria-pressed="false">Manual</button>
+    </div>
+  </header>
+
+  <main class="work">
+    <section class="card" aria-label="Arena">
+      <div class="toolbar">
+        <div class="group" role="group" aria-label="Edit tools">
+          <button class="seg" data-tool="wall" aria-pressed="true">Draw wall</button>
+          <button class="seg" data-tool="erase" aria-pressed="false">Erase</button>
+          <button class="seg" data-tool="start" aria-pressed="false">Move start</button>
+          <button class="seg" data-tool="goal" aria-pressed="false">Move goal</button>
+          <button class="seg" data-tool="waypoint" aria-pressed="false">Add stop</button>
+        </div>
+        <label><span class="sr">Map</span>
+          <select id="preset">
+            <option value="warehouse">Warehouse</option>
+            <option value="maze">Maze</option>
+            <option value="slalom">Slalom</option>
+            <option value="field">Obstacle field</option>
+            <option value="blank">Blank arena</option>
+          </select>
+        </label>
+        <button class="btn" id="btn-clear-wp" type="button">Clear stops</button>
+        <button class="btn" id="btn-surprise" type="button">Drop obstacle ahead</button>
+      </div>
+      <div class="arena">
+        <canvas id="arena" width="510" height="310" tabindex="0" aria-label="Robot arena. Draw walls, move the start and goal, and watch the robot drive."></canvas>
+        <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      </div>
+      <div class="runbar">
+        <button class="btn primary" id="btn-run" type="button">Run</button>
+        <button class="btn" id="btn-reset" type="button">Reset</button>
+        <label>Sim speed
+          <select id="simspeed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option></select>
+        </label>
+        <label><input type="checkbox" id="chk-margin" checked> Safety margin</label>
+        <div class="dpad" id="dpad" hidden>
+          <button class="btn u" data-key="f" aria-label="Forward">↑</button>
+          <button class="btn l" data-key="l" aria-label="Turn left">←</button>
+          <button class="btn d" data-key="b" aria-label="Reverse">↓</button>
+          <button class="btn r" data-key="r" aria-label="Turn right">→</button>
+        </div>
+      </div>
+      <p class="hint" id="hint"></p>
+    </section>
+
+    <aside class="side">
+      <section class="card" aria-label="Telemetry">
+        <h2>Telemetry</h2>
+        <div class="stats">
+          <div class="stat"><small>Status</small><span id="st-status" class="pill idle">Ready</span></div>
+          <div class="stat"><small>Time</small><b id="st-time">0.0 s</b></div>
+          <div class="stat"><small>Speed</small><b id="st-speed">0 cm/s</b></div>
+          <div class="stat"><small>Heading</small><b id="st-head">0°</b></div>
+          <div class="stat"><small>Driven</small><b id="st-dist">0 cm</b></div>
+          <div class="stat"><small>Planned route</small><b id="st-plan">—</b></div>
+          <div class="stat"><small>Stops reached</small><b id="st-stops">0/1</b></div>
+          <div class="stat"><small>Collisions</small><b id="st-col">0</b></div>
+          <div class="stat wide"><small>Distance sensors (cm)</small>
+            <div class="sens"><span><em>L</em><span id="s-l">120</span></span><span><em>F</em><span id="s-f">120</span></span><span><em>R</em><span id="s-r">120</span></span></div>
+          </div>
+        </div>
+      </section>
+      <section class="card" aria-label="Tuning">
+        <h2>Tuning</h2>
+        <div class="tune">
+          <label for="p-speed">Top speed <output id="o-speed">50 cm/s</output>
+            <input id="p-speed" type="range" min="20" max="80" step="5" value="50"></label>
+          <label for="p-look">Lookahead <output id="o-look">16 cm</output>
+            <input id="p-look" type="range" min="8" max="40" step="1" value="16"></label>
+          <label for="p-stop">Stop distance <output id="o-stop">18 cm</output>
+            <input id="p-stop" type="range" min="10" max="40" step="1" value="18"></label>
+          <label for="p-noise">Sensor noise <output id="o-noise">0.0 cm</output>
+            <input id="p-noise" type="range" min="0" max="3" step="0.5" value="0"></label>
+        </div>
+      </section>
+      <section class="card" aria-label="Wheel speeds">
+        <h2>Wheels and front sensor</h2>
+        <canvas id="chart" width="300" height="110" aria-label="Chart of left wheel, right wheel and front sensor over the last ten seconds"></canvas>
+      </section>
+    </aside>
+  </main>
+
+  <section class="card" aria-label="Benchmark">
+    <div class="row-head">
+      <h2>Benchmark: planned vs sensors only</h2>
+      <button class="btn" id="btn-bench" type="button">Run again</button>
+    </div>
+    <p class="muted" id="bench-note">Same robot, same maps, start to goal. Uses your current speed and lookahead, with sensor noise off so runs repeat exactly.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Map</th><th>Mode</th><th>Result</th><th>Time</th><th>Driven</th><th>Collisions</th></tr></thead>
+        <tbody id="bench-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" aria-label="How it works">
+    <h2>How the robot thinks</h2>
+    <ol class="pipe">
+      <li><small>01</small><h3>Map</h3><p>Arena as a 10 cm grid. Draw walls while it drives.</p></li>
+      <li><small>02</small><h3>Inflate</h3><p>Every wall grows by one cell so the robot's body never clips a corner.</p></li>
+      <li><small>03</small><h3>A* search</h3><p>Shortest 8-direction route through free cells, no diagonal corner cutting.</p></li>
+      <li><small>04</small><h3>Smooth</h3><p>Line-of-sight shortcuts remove the staircase, then the route is resampled every 4 cm.</p></li>
+      <li><small>05</small><h3>Pure pursuit</h3><p>Chases a point one lookahead ahead and converts it into left and right wheel speeds.</p></li>
+      <li><small>06</small><h3>Replan</h3><p>Any new wall or collision triggers a fresh plan from where the robot is now.</p></li>
+    </ol>
+  </section>
+
+  <section class="card" aria-label="Hardware export">
+    <h2>Take it to hardware</h2>
+    <p class="muted">Arduino sketch for an L298N driver and three HC-SR04 sensors, built from your current tuning. It matches the Sensors only mode. Downloads are blocked inside this page, so copy the text.</p>
+    <div class="actions">
+      <button class="btn primary" id="btn-copy-sketch" type="button">Copy Arduino sketch</button>
+      <button class="btn" id="btn-copy-wp" type="button">Copy planned waypoints (JSON)</button>
+    </div>
+    <pre id="sketch" tabindex="0" aria-label="Generated Arduino sketch"></pre>
+  </section>
+</div>
+
+<script>
+//#CORE-START
+const COLS = 51, ROWS = 31, CELL = 10, W = COLS * CELL, H = ROWS * CELL;
+const R_BOT = 6, WHEEL_BASE = 10, SENSOR_RANGE = 120, SENSOR_ANGLE = 0.7, WMAX = 3.4;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* ---------- grid ---------- */
+const inB = (c, r) => c >= 0 && r >= 0 && c < COLS && r < ROWS;
+const occ = (g, c, r) => !inB(c, r) || g[r * COLS + c] === 1;
+function rect(g, c0, r0, c1, r1, v) {
+  const val = v === undefined ? 1 : v;
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (inB(c, r)) g[r * COLS + c] = val;
+}
+function inflate(g) {
+  const out = new Uint8Array(COLS * ROWS);
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      let hit = 0;
+      for (let dr = -1; dr <= 1 && !hit; dr++) for (let dc = -1; dc <= 1; dc++) {
+        if (occ(g, c + dc, r + dr)) { hit = 1; break; }
+      }
+      out[r * COLS + c] = hit;
+    }
+  }
+  return out;
+}
+function collides(g, x, y, rad) {
+  if (x - rad < 0 || y - rad < 0 || x + rad > W || y + rad > H) return true;
+  const c0 = Math.floor((x - rad) / CELL), c1 = Math.floor((x + rad) / CELL);
+  const r0 = Math.floor((y - rad) / CELL), r1 = Math.floor((y + rad) / CELL);
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+    if (!inB(c, r) || g[r * COLS + c] !== 1) continue;
+    const rx = c * CELL, ry = r * CELL;
+    const nx = Math.max(rx, Math.min(x, rx + CELL)), ny = Math.max(ry, Math.min(y, ry + CELL));
+    const dx = x - nx, dy = y - ny;
+    if (dx * dx + dy * dy < rad * rad) return true;
+  }
+  return false;
+}
+function ray(g, x, y, ang, maxR) {
+  const dx = Math.cos(ang), dy = Math.sin(ang);
+  for (let d = 0; d <= maxR; d += 1) {
+    const px = x + dx * d, py = y + dy * d;
+    if (px < 0 || py < 0 || px >= W || py >= H) return d;
+    if (g[Math.floor(py / CELL) * COLS + Math.floor(px / CELL)] === 1) return d;
+  }
+  return maxR;
+}
+
+/* ---------- maps ---------- */
+function buildMaze(seed) {
+  const g = new Uint8Array(COLS * ROWS).fill(1);
+  const mc = 10, mr = 6, rng = mulberry32(seed);
+  const carve = (i, j) => rect(g, 5 * i + 1, 5 * j + 1, 5 * i + 4, 5 * j + 4, 0);
+  const open = (i, j, di, dj) => {
+    if (di === 1) rect(g, 5 * (i + 1), 5 * j + 1, 5 * (i + 1), 5 * j + 4, 0);
+    else if (di === -1) rect(g, 5 * i, 5 * j + 1, 5 * i, 5 * j + 4, 0);
+    else if (dj === 1) rect(g, 5 * i + 1, 5 * (j + 1), 5 * i + 4, 5 * (j + 1), 0);
+    else rect(g, 5 * i + 1, 5 * j, 5 * i + 4, 5 * j, 0);
+  };
+  const seen = new Uint8Array(mc * mr);
+  const stack = [[0, 0]]; seen[0] = 1; carve(0, 0);
+  while (stack.length) {
+    const [i, j] = stack[stack.length - 1];
+    const nb = [];
+    if (i > 0 && !seen[j * mc + i - 1]) nb.push([-1, 0]);
+    if (i < mc - 1 && !seen[j * mc + i + 1]) nb.push([1, 0]);
+    if (j > 0 && !seen[(j - 1) * mc + i]) nb.push([0, -1]);
+    if (j < mr - 1 && !seen[(j + 1) * mc + i]) nb.push([0, 1]);
+    if (!nb.length) { stack.pop(); continue; }
+    const [di, dj] = nb[Math.floor(rng() * nb.length)];
+    const ni = i + di, nj = j + dj;
+    seen[nj * mc + ni] = 1; carve(ni, nj); open(i, j, di, dj);
+    stack.push([ni, nj]);
+  }
+  for (let k = 0; k < 12; k++) {   // extra openings create loops, so the shortest route is a real choice
+    const i = Math.floor(rng() * (mc - 1)), j = Math.floor(rng() * (mr - 1));
+    if (rng() < 0.5) open(i, j, 1, 0); else open(i, j, 0, 1);
+  }
+  return g;
+}
+function buildWarehouse() {
+  const g = new Uint8Array(COLS * ROWS);
+  const rows = [[6, 7], [13, 14], [20, 21]], gaps = [12, 32, 20];
+  rows.forEach(([a, b], k) => { rect(g, 6, a, 44, b, 1); rect(g, gaps[k], a, gaps[k] + 4, b, 0); });
+  rect(g, 30, 25, 34, 27, 1);
+  return g;
+}
+function buildSlalom() {
+  const g = new Uint8Array(COLS * ROWS);
+  for (let k = 0; k < 5; k++) {
+    const x = 10 + 8 * k;
+    if (k % 2 === 0) rect(g, x, 0, x + 1, 19, 1); else rect(g, x, 11, x + 1, 30, 1);
+  }
+  return g;
+}
+function buildField(seed) {
+  const g = new Uint8Array(COLS * ROWS), rng = mulberry32(seed);
+  let placed = 0, tries = 0;
+  while (placed < 18 && tries < 800) {
+    tries++;
+    const w = 2 + Math.floor(rng() * 4), h = 2 + Math.floor(rng() * 4);
+    const c = 10 + Math.floor(rng() * (31 - w)), r = 3 + Math.floor(rng() * (ROWS - 6 - h));
+    let clear = true;
+    for (let rr = r - 3; rr <= r + h + 2 && clear; rr++) for (let cc = c - 3; cc <= c + w + 2; cc++) {
+      if (inB(cc, rr) && g[rr * COLS + cc] === 1) { clear = false; break; }
+    }
+    if (!clear) continue;
+    rect(g, c, r, c + w - 1, r + h - 1, 1); placed++;
+  }
+  return g;
+}
+const PRESETS = {
+  warehouse: { name: 'Warehouse', build: buildWarehouse, start: { x: 30, y: 285, th: 0 }, goal: { x: 470, y: 35 } },
+  maze: { name: 'Maze', build: () => buildMaze(11), start: { x: 25, y: 25, th: 0 }, goal: { x: 480, y: 280 } },
+  slalom: { name: 'Slalom', build: buildSlalom, start: { x: 30, y: 155, th: 0 }, goal: { x: 475, y: 155 } },
+  field: { name: 'Obstacle field', build: () => buildField(7), start: { x: 30, y: 155, th: 0 }, goal: { x: 470, y: 155 } },
+  blank: { name: 'Blank arena', build: () => new Uint8Array(COLS * ROWS), start: { x: 30, y: 155, th: 0 }, goal: { x: 470, y: 155 } }
+};
+
+/* ---------- planning ---------- */
+function nearestFree(inf, c0, r0) {
+  c0 = clamp(c0, 0, COLS - 1); r0 = clamp(r0, 0, ROWS - 1);
+  for (let rad = 0; rad < Math.max(COLS, ROWS); rad++) {
+    let best = null, bd = Infinity;
+    for (let r = r0 - rad; r <= r0 + rad; r++) for (let c = c0 - rad; c <= c0 + rad; c++) {
+      if (Math.max(Math.abs(c - c0), Math.abs(r - r0)) !== rad || !inB(c, r) || inf[r * COLS + c]) continue;
+      const d = (c - c0) * (c - c0) + (r - r0) * (r - r0);
+      if (d < bd) { bd = d; best = { c, r }; }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+const SQ2 = Math.SQRT2;
+const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, SQ2], [1, -1, SQ2], [-1, 1, SQ2], [-1, -1, SQ2]];
+function astar(inf, s, g) {
+  const N = COLS * ROWS, gs = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+  const h = (c, r) => { const dx = Math.abs(c - g.c), dy = Math.abs(r - g.r); return dx + dy + (SQ2 - 2) * Math.min(dx, dy); };
+  const open = [];
+  const push = (f, i) => {
+    open.push([f, i]); let k = open.length - 1;
+    while (k > 0) { const p = (k - 1) >> 1; if (open[p][0] <= open[k][0]) break; const t = open[p]; open[p] = open[k]; open[k] = t; k = p; }
+  };
+  const pop = () => {
+    const top = open[0], last = open.pop();
+    if (open.length) {
+      open[0] = last; let k = 0;
+      for (;;) {
+        const l = 2 * k + 1, r = l + 1; let m = k;
+        if (l < open.length && open[l][0] < open[m][0]) m = l;
+        if (r < open.length && open[r][0] < open[m][0]) m = r;
+        if (m === k) break;
+        const t = open[m]; open[m] = open[k]; open[k] = t; k = m;
+      }
+    }
+    return top;
+  };
+  const si = s.r * COLS + s.c, gi = g.r * COLS + g.c;
+  gs[si] = 0; push(h(s.c, s.r), si);
+  while (open.length) {
+    const [, i] = pop();
+    if (closed[i]) continue;
+    closed[i] = 1;
+    if (i === gi) {
+      const cells = []; let k = gi;
+      while (k !== -1) { cells.push({ c: k % COLS, r: Math.floor(k / COLS) }); k = came[k]; }
+      return cells.reverse();
+    }
+    const c = i % COLS, r = Math.floor(i / COLS);
+    for (const [dc, dr, cost] of DIRS) {
+      const nc = c + dc, nr = r + dr;
+      if (!inB(nc, nr) || inf[nr * COLS + nc]) continue;
+      if (dc !== 0 && dr !== 0 && (inf[r * COLS + nc] || inf[nr * COLS + c])) continue;
+      const ni = nr * COLS + nc;
+      if (closed[ni]) continue;
+      const ng = gs[i] + cost;
+      if (ng < gs[ni]) { gs[ni] = ng; came[ni] = i; push(ng + h(nc, nr), ni); }
+    }
+  }
+  return null;
+}
+function losFree(inf, x0, y0, x1, y1) {
+  const d = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(d / 2));
+  for (let i = 0; i <= n; i++) {
+    const px = x0 + (x1 - x0) * i / n, py = y0 + (y1 - y0) * i / n;
+    const c = Math.floor(px / CELL), r = Math.floor(py / CELL);
+    if (!inB(c, r) || inf[r * COLS + c]) return false;
+  }
+  return true;
+}
+function smoothPath(inf, p) {
+  if (p.length < 3) return p.slice();
+  const o = [p[0]]; let i = 0;
+  while (i < p.length - 1) {
+    let j = p.length - 1;
+    while (j > i + 1 && !losFree(inf, p[i].x, p[i].y, p[j].x, p[j].y)) j--;
+    o.push(p[j]); i = j;
+  }
+  return o;
+}
+function densify(p, step) {
+  const o = [{ x: p[0].x, y: p[0].y }];
+  for (let i = 1; i < p.length; i++) {
+    const a = p[i - 1], b = p[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
+    for (let k = 1; k <= n; k++) o.push({ x: a.x + (b.x - a.x) * k / n, y: a.y + (b.y - a.y) * k / n });
+  }
+  return o;
+}
+function planPath(g, fx, fy, targets) {
+  const inf = inflate(g), out = [], legEnds = [];
+  let cur = { x: fx, y: fy };
+  for (let ti = 0; ti < targets.length; ti++) {
+    const t = targets[ti];
+    const cc = Math.floor(cur.x / CELL), cr = Math.floor(cur.y / CELL);
+    const sc = nearestFree(inf, cc, cr), gc = nearestFree(inf, Math.floor(t.x / CELL), Math.floor(t.y / CELL));
+    if (!sc || !gc) return { ok: false };
+    const cells = astar(inf, sc, gc);
+    if (!cells) return { ok: false };
+    const pts = cells.map(q => ({ x: (q.c + 0.5) * CELL, y: (q.r + 0.5) * CELL }));
+    const curFree = inB(cc, cr) && inf[cr * COLS + cc] === 0;
+    if (curFree) pts[0] = { x: cur.x, y: cur.y };
+    const tc = Math.floor(t.x / CELL), tr = Math.floor(t.y / CELL);
+    if (inB(tc, tr) && inf[tr * COLS + tc] === 0) {
+      if (pts.length === 1) pts.push({ x: t.x, y: t.y }); else pts[pts.length - 1] = { x: t.x, y: t.y };
+    }
+    const sm = smoothPath(inf, pts);
+    if (!curFree) sm.unshift({ x: cur.x, y: cur.y });
+    const dn = densify(sm, 4);
+    if (out.length) dn.shift();
+    for (const q of dn) out.push(q);
+    legEnds.push(out.length - 1);
+    cur = { x: sm[sm.length - 1].x, y: sm[sm.length - 1].y };
+  }
+  let length = 0;
+  for (let i = 1; i < out.length; i++) length += Math.hypot(out[i].x - out[i - 1].x, out[i].y - out[i - 1].y);
+  return { ok: true, pts: out, legEnds, length };
+}
+
+/* ---------- simulation ---------- */
+function newSim(start, targets, mode, seed) {
+  return {
+    x: start.x, y: start.y, th: start.th || 0, vl: 0, vr: 0, mode,
+    targets: targets.map(t => ({ x: t.x, y: t.y })), tIdx: 0, legBase: 0,
+    t: 0, dist: 0, collisions: 0, inCol: false, colT: -10, done: false, noPath: false, tDone: null,
+    path: null, legEnds: [], idx: 0, pathLen: 0, needReplan: false,
+    recover: 0, recDir: 1, stuckT: 0, lastX: start.x, lastY: start.y, spin: false, spinDir: 1,
+    sens: { l: SENSOR_RANGE, f: SENSOR_RANGE, r: SENSOR_RANGE }, rng: mulberry32(seed || 1)
+  };
+}
+function replan(s, g) {
+  const rest = s.targets.slice(s.tIdx);
+  if (!rest.length) { s.path = null; return true; }
+  const res = planPath(g, s.x, s.y, rest);
+  if (!res.ok) { s.path = null; s.legEnds = []; s.noPath = true; return false; }
+  s.noPath = false; s.path = res.pts; s.legEnds = res.legEnds; s.idx = 0; s.pathLen = res.length; s.legBase = s.tIdx;
+  return true;
+}
+function finish(s) { s.done = true; s.tDone = s.t; s.tIdx = s.targets.length; s.vl = 0; s.vr = 0; }
+function clearLine(g, x0, y0, x1, y1, rad) {
+  const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 3));
+  for (let i = 1; i <= n; i++) if (collides(g, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, rad)) return false;
+  return true;
+}
+function autoCmd(s, P, g) {
+  const path = s.path;
+  if (!path || !path.length) return { v: 0, w: 0 };
+  const n = path.length;
+  while (s.idx < n - 1 && Math.hypot(path[s.idx].x - s.x, path[s.idx].y - s.y) < P.look) s.idx++;
+  const k = s.tIdx - s.legBase;
+  if (k < s.legEnds.length - 1) {
+    const wp = path[s.legEnds[k]], dw = Math.hypot(wp.x - s.x, wp.y - s.y);
+    if (dw < 12 || (s.idx > s.legEnds[k] && dw < 22)) s.tIdx++;
+  }
+  const goal = path[n - 1], dg = Math.hypot(goal.x - s.x, goal.y - s.y);
+  if (s.idx >= n - 1 && dg < 6) { finish(s); return { v: 0, w: 0 }; }
+  // a long lookahead can aim through a corner: pull the target back along the route until the line is clear
+  let ti = s.idx;
+  const lo = Math.max(0, s.idx - 10);
+  while (ti > lo && !clearLine(g, s.x, s.y, path[ti].x, path[ti].y, R_BOT + 1)) ti--;
+  const T = path[ti];
+  const e = wrap(Math.atan2(T.y - s.y, T.x - s.x) - s.th);
+  const w = clamp(4 * e, -WMAX, WMAX);
+  let v = P.vmax * clamp(1 - Math.abs(e) / 1.2, 0, 1);
+  if (Math.abs(e) < 1.0) v = Math.max(v, 0.12 * P.vmax);
+  if (s.idx >= n - 1) v = Math.min(v, 6 + dg * 1.2);
+  const f = s.sens.f;
+  if (f < 16) v *= clamp((f - 6) / 10, 0.2, 1);
+  return { v, w };
+}
+function reactiveCmd(s, P) {
+  const T = s.targets[s.tIdx], last = s.tIdx >= s.targets.length - 1;
+  const dx = T.x - s.x, dy = T.y - s.y, d = Math.hypot(dx, dy);
+  if (d < (last ? 8 : 12)) {
+    if (last) { finish(s); return { v: 0, w: 0 }; }
+    s.tIdx++;
+    return { v: 0, w: 0 };
+  }
+  const e = wrap(Math.atan2(dy, dx) - s.th);
+  const { l, f, r } = s.sens, stop = P.stop, slow = stop * 2.2;
+  if (f < stop || (s.spin && f < stop * 1.5)) {
+    if (!s.spin) { s.spin = true; s.spinDir = r > l ? 1 : -1; }
+    return { v: 0, w: s.spinDir * WMAX };
+  }
+  s.spin = false;
+  const sl = Math.max(0, (60 - l) / 60), sr = Math.max(0, (60 - r) / 60);
+  const w = clamp(1.8 * e + 2.6 * (sl - sr), -WMAX, WMAX);
+  let v = P.vmax * clamp((f - stop) / (slow - stop), 0.3, 1) * (1 - 0.6 * Math.min(1, Math.abs(e) / Math.PI));
+  if (d < 30) v = Math.min(v, 8 + d);
+  return { v, w };
+}
+function stepSim(s, g, P, dt, keys) {
+  if (s.mode === 'auto' && !s.path && !s.noPath && !s.done) s.needReplan = true;
+  if (s.mode === 'auto' && s.needReplan) { s.needReplan = false; replan(s, g); }
+  if (s.done) return;
+  if (s.mode === 'auto' && s.noPath) { s.vl = 0; s.vr = 0; return; }
+  s.t += dt;
+  // sensors: left, front, right distance rays from the nose of the robot
+  const mx = s.x + Math.cos(s.th) * R_BOT, my = s.y + Math.sin(s.th) * R_BOT, noise = P.noise || 0;
+  const rd = a => clamp(ray(g, mx, my, s.th + a, SENSOR_RANGE) + (noise ? (s.rng() + s.rng() + s.rng() - 1.5) * 2 * noise : 0), 0, SENSOR_RANGE);
+  s.sens = { l: rd(-SENSOR_ANGLE), f: rd(0), r: rd(SENSOR_ANGLE) };
+  // controller
+  let cmd;
+  if (s.recover > 0) {
+    s.recover -= dt;
+    cmd = { v: -0.3 * P.vmax, w: s.mode === 'auto' ? 0 : s.recDir * 2.2 };
+    if (s.recover <= 0 && s.mode === 'auto') s.needReplan = true;
+  } else if (s.mode === 'manual') {
+    const k = keys || {};
+    cmd = { v: ((k.f ? 1 : 0) - (k.b ? 1 : 0)) * 0.8 * P.vmax, w: ((k.r ? 1 : 0) - (k.l ? 1 : 0)) * 2.4 };
+    const T = s.targets[s.targets.length - 1];
+    if (Math.hypot(T.x - s.x, T.y - s.y) < 8) { finish(s); return; }
+  } else if (s.mode === 'auto') cmd = autoCmd(s, P, g);
+  else cmd = reactiveCmd(s, P);
+  if (s.done) return;
+  // stuck detection
+  if (s.mode !== 'manual') {
+    s.stuckT += dt;
+    if (s.stuckT >= 3) {
+      if (Math.hypot(s.x - s.lastX, s.y - s.lastY) < 6 && s.recover <= 0) { s.recover = 0.9; s.recDir = s.rng() < 0.5 ? -1 : 1; }
+      s.stuckT = 0; s.lastX = s.x; s.lastY = s.y;
+    }
+  }
+  // differential drive: wheel targets, motor lag, integration (canvas coordinates, y points down)
+  let cl = cmd.v + cmd.w * WHEEL_BASE / 2, cr = cmd.v - cmd.w * WHEEL_BASE / 2;
+  const m = Math.max(Math.abs(cl), Math.abs(cr));
+  if (m > P.vmax) { cl *= P.vmax / m; cr *= P.vmax / m; }
+  const k = Math.min(1, dt / 0.1);
+  s.vl += (cl - s.vl) * k; s.vr += (cr - s.vr) * k;
+  const v = (s.vl + s.vr) / 2, w = (s.vl - s.vr) / WHEEL_BASE;
+  const thm = s.th + w * dt / 2, nx = s.x + v * Math.cos(thm) * dt, ny = s.y + v * Math.sin(thm) * dt;
+  s.th = wrap(s.th + w * dt);
+  if (collides(g, nx, ny, R_BOT)) {
+    if (s.t - s.colT > 0.6) {   // contact within 0.6 s of the last contact is the same collision
+      s.collisions++;
+      if (s.mode !== 'manual') s.recover = 0.6;
+    }
+    s.colT = s.t; s.inCol = true;
+    s.vl = 0; s.vr = 0;
+  } else {
+    s.x = nx; s.y = ny; s.inCol = false; s.dist += Math.abs(v) * dt;
+  }
+}
+function runTrial(key, mode, P) {
+  const pr = PRESETS[key], g = pr.build();
+  const s = newSim(pr.start, [pr.goal], mode, 1234);
+  if (mode === 'auto') replan(s, g);
+  const dt = 0.02, limit = P.timeout || 150;
+  let steps = 0;
+  while (s.t < limit && !s.done && !s.noPath && steps < limit / dt + 5) { stepSim(s, g, P, dt, null); steps++; }
+  return { ok: s.done, noPath: s.noPath, t: s.t, dist: s.dist, col: s.collisions, planLen: s.pathLen };
+}
+//#CORE-END
+
+/* ================= interface ================= */
+(function () {
+  const $ = id => document.getElementById(id);
+  const P = { vmax: 50, look: 16, stop: 18, noise: 0 };
+  const ui = { tool: 'wall', mode: 'auto', running: false, speed: 1, margin: true, preset: 'warehouse' };
+  const keys = { f: false, b: false, l: false, r: false };
+  let grid, start, goal, waypoints = [], sim, trail = [], hist = [], lastHist = 0, inf = null, infDirty = true;
+  const STEP = 0.02;
+  const cvA = $('arena'), cvC = $('chart');
+  const ctxA = cvA.getContext('2d'), ctxC = cvC.getContext('2d');
+  let cssW = 510, cssWC = 300, dpr = 1;
+
+  const targets = () => waypoints.concat([goal]);
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+  function loadPreset(key) {
+    const pr = PRESETS[key]; ui.preset = key;
+    grid = pr.build(); start = { x: pr.start.x, y: pr.start.y, th: pr.start.th }; goal = { x: pr.goal.x, y: pr.goal.y };
+    waypoints = []; infDirty = true; resetSim();
+  }
+  function resetSim() {
+    sim = newSim(start, targets(), ui.mode, 1);
+    trail = []; hist = []; lastHist = 0;
+    ui.running = ui.mode === 'manual';
+    if (ui.mode === 'auto') replan(sim, grid);
+    syncRun(); updateExport();
+  }
+  function syncRun() {
+    const b = $('btn-run');
+    b.textContent = sim.done ? 'Run again' : ui.running ? 'Pause' : (sim.t > 0 ? 'Resume' : 'Run');
+  }
+  function protectedCell(c, r) {
+    const near = (x, y, rad) => {
+      const rx = c * CELL, ry = r * CELL, nx = clamp(x, rx, rx + CELL), ny = clamp(y, ry, ry + CELL);
+      return Math.hypot(x - nx, y - ny) < rad;
+    };
+    return near(sim.x, sim.y, R_BOT + 3) || near(start.x, start.y, R_BOT + 4) || near(goal.x, goal.y, R_BOT + 4) ||
+      waypoints.some(w => near(w.x, w.y, R_BOT + 3));
+  }
+  function setCell(c, r, val) {
+    if (!inB(c, r)) return false;
+    const i = r * COLS + c;
+    if (grid[i] === val) return false;
+    if (val === 1 && protectedCell(c, r)) return false;
+    grid[i] = val; return true;
+  }
+  function paint(a, b, val) {
+    const n = Math.max(1, Math.max(Math.abs(b.c - a.c), Math.abs(b.r - a.r)));
+    let changed = false;
+    for (let i = 0; i <= n; i++) {
+      if (setCell(Math.round(a.c + (b.c - a.c) * i / n), Math.round(a.r + (b.r - a.r) * i / n), val)) changed = true;
+    }
+    if (changed) { infDirty = true; if (sim.mode === 'auto') sim.needReplan = true; updateExportSoon(); }
+  }
+  function evPos(e) {
+    const rc = cvA.getBoundingClientRect();
+    const x = clamp((e.clientX - rc.left) / rc.width * W, 0, W - 0.01), y = clamp((e.clientY - rc.top) / rc.height * H, 0, H - 0.01);
+    return { x, y, c: Math.floor(x / CELL), r: Math.floor(y / CELL) };
+  }
+  function place(p) {
+    if (ui.tool === 'start') {
+      if (collides(grid, p.x, p.y, R_BOT + 1)) return toast('Start needs a clear spot.');
+      start = { x: p.x, y: p.y, th: start.th }; resetSim();
+    } else if (ui.tool === 'goal') {
+      if (collides(grid, p.x, p.y, 2)) return toast('The goal cannot sit inside a wall.');
+      goal = { x: p.x, y: p.y }; resetSim();
+    } else if (ui.tool === 'waypoint') {
+      const hit = waypoints.findIndex(w => Math.hypot(w.x - p.x, w.y - p.y) < 10);
+      if (hit >= 0) { waypoints.splice(hit, 1); resetSim(); return toast('Stop removed.'); }
+      if (waypoints.length >= 6) return toast('Six stops is the limit.');
+      if (collides(grid, p.x, p.y, 2)) return toast('A stop cannot sit inside a wall.');
+      waypoints.push({ x: p.x, y: p.y }); resetSim();
+    }
+  }
+  let drawing = false, lastP = null;
+  cvA.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { cvA.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+    const p = evPos(e);
+    if (ui.tool === 'wall' || ui.tool === 'erase') { drawing = true; lastP = p; paint(p, p, ui.tool === 'wall' ? 1 : 0); }
+    else place(p);
+  });
+  cvA.addEventListener('pointermove', e => {
+    if (!drawing) return;
+    const p = evPos(e); paint(lastP, p, ui.tool === 'wall' ? 1 : 0); lastP = p;
+  });
+  const stopDraw = () => { drawing = false; };
+  cvA.addEventListener('pointerup', stopDraw);
+  cvA.addEventListener('pointercancel', stopDraw);
+
+  const hints = {
+    wall: 'Drag on the arena to draw walls. The planner reacts instantly, even mid-run.',
+    erase: 'Drag over walls to remove them.',
+    start: 'Tap where the robot should begin.',
+    goal: 'Tap where the robot should finish.',
+    waypoint: 'Tap to add a stop the robot must visit in order. Tap a stop again to remove it.'
+  };
+  function setTool(t) {
+    ui.tool = t; $('hint').textContent = hints[t];
+    document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === t)));
+  }
+  document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+  document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+    ui.mode = b.dataset.mode;
+    document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    $('dpad').hidden = ui.mode !== 'manual';
+    resetSim();
+    if (ui.mode === 'manual') toast('Drive with arrow keys or WASD, or the buttons below.');
+  }));
+  $('preset').addEventListener('change', e => loadPreset(e.target.value));
+  $('btn-clear-wp').addEventListener('click', () => { waypoints = []; resetSim(); });
+  $('btn-run').addEventListener('click', () => {
+    if (sim.done) resetSim();
+    if (sim.noPath) return toast('No route to the goal. Open a gap in the walls.');
+    ui.running = !ui.running; syncRun();
+  });
+  $('btn-reset').addEventListener('click', resetSim);
+  $('simspeed').addEventListener('change', e => { ui.speed = Number(e.target.value); });
+  $('chk-margin').addEventListener('change', e => { ui.margin = e.target.checked; });
+
+  $('btn-surprise').addEventListener('click', () => {
+    let path = sim.path;
+    let from = sim.mode === 'auto' ? sim.idx : 0;
+    if (!path) {
+      const res = planPath(grid, sim.x, sim.y, targets().slice(sim.tIdx));
+      if (!res.ok) return toast('There is no route to block right now.');
+      path = res.pts; from = 0;
+    }
+    for (let off = 20; off <= 80; off += 6) {
+      const q = path[Math.min(path.length - 1, from + off)];
+      const c = Math.floor(q.x / CELL) - 1, r = Math.floor(q.y / CELL) - 1;
+      const cells = [[c, r], [c + 1, r], [c, r + 1], [c + 1, r + 1]];
+      if (cells.some(([cc, rr]) => !inB(cc, rr) || grid[rr * COLS + cc] === 1 || protectedCell(cc, rr))) continue;
+      cells.forEach(([cc, rr]) => { grid[rr * COLS + cc] = 1; });
+      const test = planPath(grid, sim.x, sim.y, targets().slice(sim.tIdx));
+      if (!test.ok) { cells.forEach(([cc, rr]) => { grid[rr * COLS + cc] = 0; }); continue; }
+      infDirty = true; if (sim.mode === 'auto') sim.needReplan = true; updateExport();
+      return toast(sim.mode === 'auto' ? 'Obstacle dropped. Watch it replan.' : 'Obstacle dropped on the route.');
+    }
+    toast('No safe spot found that keeps a route open.');
+  });
+
+  /* tuning */
+  const bindSlider = (id, key, fmt) => {
+    const el = $(id), out = $('o-' + id.slice(2));
+    const apply = () => { P[key] = Number(el.value); out.textContent = fmt(P[key]); updateExport(); };
+    el.addEventListener('input', apply); apply();
+  };
+  bindSlider('p-speed', 'vmax', v => v + ' cm/s');
+  bindSlider('p-look', 'look', v => v + ' cm');
+  bindSlider('p-stop', 'stop', v => v + ' cm');
+  bindSlider('p-noise', 'noise', v => v.toFixed(1) + ' cm');
+
+  /* keyboard and d-pad */
+  const keyMap = { ArrowUp: 'f', w: 'f', W: 'f', ArrowDown: 'b', s: 'b', S: 'b', ArrowLeft: 'l', a: 'l', A: 'l', ArrowRight: 'r', d: 'r', D: 'r' };
+  window.addEventListener('keydown', e => {
+    if (ui.mode !== 'manual' || !keyMap[e.key]) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    e.preventDefault(); keys[keyMap[e.key]] = true;
+  });
+  window.addEventListener('keyup', e => { if (keyMap[e.key]) keys[keyMap[e.key]] = false; });
+  window.addEventListener('blur', () => { keys.f = keys.b = keys.l = keys.r = false; });
+  document.querySelectorAll('#dpad [data-key]').forEach(b => {
+    const k = b.dataset.key;
+    b.addEventListener('pointerdown', e => { e.preventDefault(); keys[k] = true; });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => { keys[k] = false; }));
+  });
+
+  /* ---------- drawing ---------- */
+  const tok = {};
+  function readTokens() {
+    const cs = getComputedStyle(document.documentElement);
+    ['ink', 'muted', 'line', 'panel', 'arena', 'wall', 'accent', 'path', 'ok', 'bad', 'on-accent'].forEach(n => { tok[n] = cs.getPropertyValue('--' + n).trim() || '#888'; });
+  }
+  function fit() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const ra = cvA.getBoundingClientRect(), rc = cvC.getBoundingClientRect();
+    if (ra.width > 0) { cssW = ra.width; cvA.width = Math.round(ra.width * dpr); cvA.height = Math.round(ra.width * dpr * H / W); }
+    if (rc.width > 0) { cssWC = rc.width; cvC.width = Math.round(rc.width * dpr); cvC.height = Math.round(rc.height * dpr); }
+  }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(fit); ro.observe(cvA); ro.observe(cvC); }
+  window.addEventListener('resize', fit);
+
+  function drawArena() {
+    const c = ctxA, kx = cvA.width / W, u = W / cssW;   // u: world cm per css pixel
+    c.setTransform(kx, 0, 0, kx, 0, 0);
+    c.fillStyle = tok.arena; c.fillRect(0, 0, W, H);
+    if (infDirty || !inf) { inf = inflate(grid); infDirty = false; }
+    if (ui.margin) {
+      c.fillStyle = tok.accent; c.globalAlpha = 0.11;
+      for (let r = 0; r < ROWS; r++) for (let q = 0; q < COLS; q++) { const i = r * COLS + q; if (inf[i] && !grid[i]) c.fillRect(q * CELL, r * CELL, CELL, CELL); }
+      c.globalAlpha = 1;
+    }
+    c.strokeStyle = tok.line; c.globalAlpha = 0.55; c.lineWidth = 0.6 * u; c.beginPath();
+    for (let q = 1; q < COLS; q++) { c.moveTo(q * CELL, 0); c.lineTo(q * CELL, H); }
+    for (let r = 1; r < ROWS; r++) { c.moveTo(0, r * CELL); c.lineTo(W, r * CELL); }
+    c.stroke(); c.globalAlpha = 1;
+    c.fillStyle = tok.wall;
+    for (let r = 0; r < ROWS; r++) for (let q = 0; q < COLS; q++) if (grid[r * COLS + q]) c.fillRect(q * CELL - 0.2, r * CELL - 0.2, CELL + 0.4, CELL + 0.4);
+    // planned route
+    if (sim.path && sim.path.length > 1 && sim.mode === 'auto') {
+      c.strokeStyle = tok.path; c.lineWidth = 2.2 * u; c.setLineDash([6 * u, 4 * u]); c.lineCap = 'round';
+      c.beginPath(); c.moveTo(sim.path[Math.min(sim.idx, sim.path.length - 1)].x, sim.path[Math.min(sim.idx, sim.path.length - 1)].y);
+      for (let i = sim.idx + 1; i < sim.path.length; i++) c.lineTo(sim.path[i].x, sim.path[i].y);
+      c.stroke(); c.setLineDash([]);
+    }
+    // trail
+    if (trail.length > 1) {
+      c.strokeStyle = tok.accent; c.globalAlpha = 0.7; c.lineWidth = 2 * u; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(trail[0][0], trail[0][1]);
+      for (let i = 1; i < trail.length; i++) c.lineTo(trail[i][0], trail[i][1]);
+      c.stroke(); c.globalAlpha = 1;
+    }
+    // markers
+    const mk = Math.max(6, 11 * u);
+    c.lineWidth = 2 * u;
+    c.strokeStyle = tok.ok; c.fillStyle = tok.panel;
+    c.beginPath(); c.arc(start.x, start.y, mk * 0.75, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = tok.ok; c.font = '700 ' + (mk * 0.95) + 'px JetBrains Mono, monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('S', start.x, start.y + 0.3 * u);
+    waypoints.forEach((w, i) => {
+      const reached = i < sim.tIdx;
+      c.fillStyle = reached ? tok.ok : tok.path; c.beginPath(); c.arc(w.x, w.y, mk * 0.8, 0, 7); c.fill();
+      c.fillStyle = tok.panel; c.fillText(String(i + 1), w.x, w.y + 0.3 * u);
+    });
+    c.fillStyle = sim.done ? tok.ok : tok.ink; c.fillRect(goal.x - mk * 0.8, goal.y - mk * 0.8, mk * 1.6, mk * 1.6);
+    c.fillStyle = tok.panel; c.fillText('G', goal.x, goal.y + 0.3 * u);
+    // sensor rays
+    const nose = { x: sim.x + Math.cos(sim.th) * R_BOT, y: sim.y + Math.sin(sim.th) * R_BOT };
+    [[-SENSOR_ANGLE, sim.sens.l], [0, sim.sens.f], [SENSOR_ANGLE, sim.sens.r]].forEach(([a, d]) => {
+      const near = d < P.stop * 1.5;
+      c.strokeStyle = near ? tok.bad : tok.muted; c.globalAlpha = near ? 0.9 : 0.4; c.lineWidth = 1.2 * u;
+      c.beginPath(); c.moveTo(nose.x, nose.y); c.lineTo(nose.x + Math.cos(sim.th + a) * d, nose.y + Math.sin(sim.th + a) * d); c.stroke();
+      c.globalAlpha = 1;
+    });
+    // robot
+    c.save(); c.translate(sim.x, sim.y); c.rotate(sim.th);
+    c.fillStyle = tok.ink; c.fillRect(-2.6, -R_BOT + 0.2, 5.2, 2.2); c.fillRect(-2.6, R_BOT - 2.4, 5.2, 2.2);
+    c.fillStyle = tok.panel; c.strokeStyle = sim.inCol ? tok.bad : tok.accent; c.lineWidth = 1.6 * u;
+    c.beginPath(); c.arc(0, 0, R_BOT - 0.6, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = tok.accent; c.beginPath(); c.moveTo(R_BOT - 0.9, 0); c.lineTo(0.8, -2.8); c.lineTo(0.8, 2.8); c.closePath(); c.fill();
+    c.restore();
+  }
+  function drawChart() {
+    const c = ctxC, w = cssWC, h = cvC.height / dpr;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.fillStyle = tok.arena; c.fillRect(0, 0, w, h);
+    const pad = 8, top = 18, bh = h - top - pad, mid = top + bh / 2;
+    c.strokeStyle = tok.line; c.lineWidth = 1; c.beginPath(); c.moveTo(pad, mid); c.lineTo(w - pad, mid); c.stroke();
+    c.font = '10px JetBrains Mono, monospace'; c.textBaseline = 'middle'; c.textAlign = 'left';
+    [['L wheel', tok.accent], ['R wheel', tok.path], ['front', tok.muted]].forEach(([t, col], i) => {
+      c.fillStyle = col; c.fillRect(pad + i * 74, 5, 8, 8); c.fillStyle = tok.muted; c.fillText(t, pad + i * 74 + 12, 9.5);
+    });
+    const line = (sel, col, dash, scale) => {
+      if (hist.length < 2) return;
+      c.strokeStyle = col; c.lineWidth = 1.6; c.setLineDash(dash); c.beginPath();
+      hist.forEach((hh, i) => {
+        const x = pad + (w - 2 * pad) * (i / 99), y = mid - clamp(sel(hh) / scale, -1, 1) * (bh / 2);
+        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+      });
+      c.stroke(); c.setLineDash([]);
+    };
+    line(hh => hh[0], tok.accent, [], P.vmax);
+    line(hh => hh[1], tok.path, [], P.vmax);
+    line(hh => hh[2] / SENSOR_RANGE * P.vmax, tok.muted, [3, 3], P.vmax);
+  }
+
+  /* ---------- telemetry ---------- */
+  const setText = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
+  function status() {
+    if (sim.noPath) return ['No route', 'bad'];
+    if (sim.done) return ['Goal reached', 'ok'];
+    if (sim.recover > 0) return ['Recovering', 'warn'];
+    if (ui.running) return ['Running', 'run'];
+    return [sim.t > 0 ? 'Paused' : 'Ready', 'idle'];
+  }
+  function updateStats() {
+    const [label, cls] = status(), pill = $('st-status');
+    setText('st-status', label); if (pill.className !== 'pill ' + cls) pill.className = 'pill ' + cls;
+    setText('st-time', (sim.done && sim.tDone != null ? sim.tDone : sim.t).toFixed(1) + ' s');
+    setText('st-speed', Math.abs((sim.vl + sim.vr) / 2).toFixed(0) + ' cm/s');
+    setText('st-head', Math.round(((sim.th * 180 / Math.PI) % 360 + 360) % 360) + '°');
+    setText('st-dist', Math.round(sim.dist) + ' cm');
+    setText('st-plan', sim.mode === 'auto' && sim.path ? Math.round(sim.pathLen) + ' cm' : '—');
+    setText('st-stops', Math.min(sim.tIdx, sim.targets.length) + '/' + sim.targets.length);
+    setText('st-col', String(sim.collisions));
+    $('st-col').className = sim.collisions ? 'col-bad' : '';
+    setText('s-l', String(Math.round(sim.sens.l))); setText('s-f', String(Math.round(sim.sens.f))); setText('s-r', String(Math.round(sim.sens.r)));
+    syncRun();
+  }
+
+  let last = 0, acc = 0, frameCount = 0;
+  function frame(ts) {
+    const dt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts;
+    if (ui.running && !sim.done) {
+      acc += dt * ui.speed; let n = 0;
+      while (acc >= STEP && n < 40) {
+        stepSim(sim, grid, P, STEP, keys); acc -= STEP; n++;
+        const tl = trail[trail.length - 1];
+        if (!tl || Math.hypot(tl[0] - sim.x, tl[1] - sim.y) > 2) { trail.push([sim.x, sim.y]); if (trail.length > 2500) trail.shift(); }
+        if (sim.t - lastHist >= 0.1) { lastHist = sim.t; hist.push([sim.vl, sim.vr, sim.sens.f]); if (hist.length > 100) hist.shift(); }
+        if (sim.done || (sim.mode === 'auto' && sim.noPath)) break;
+      }
+      if (sim.mode === 'auto' && sim.noPath && ui.running) { ui.running = false; toast('No route to the goal. Open a gap in the walls.'); }
+    } else {
+      acc = 0;
+      if (sim.mode === 'auto' && sim.needReplan) { sim.needReplan = false; replan(sim, grid); }
+    }
+    if (frameCount++ % 20 === 0) readTokens();
+    drawArena(); drawChart(); updateStats();
+    requestAnimationFrame(frame);
+  }
+
+  /* ---------- benchmark ---------- */
+  let benchToken = 0;
+  function runBenchmark() {
+    const body = $('bench-body'); body.innerHTML = '';
+    const token = ++benchToken, queue = [];
+    ['warehouse', 'maze', 'slalom', 'field'].forEach(k => ['auto', 'reactive'].forEach(m => queue.push([k, m])));
+    const bp = { vmax: P.vmax, look: P.look, stop: P.stop, noise: 0, timeout: 150 };
+    $('btn-bench').disabled = true;
+    const next = i => {
+      if (token !== benchToken) return;
+      if (i >= queue.length) { $('btn-bench').disabled = false; return; }
+      const [k, m] = queue[i], res = runTrial(k, m, bp), tr = document.createElement('tr');
+      const cells = [PRESETS[k].name, m === 'auto' ? 'Planned (A*)' : 'Sensors only'];
+      cells.forEach(t => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); });
+      const rtd = document.createElement('td');
+      rtd.textContent = res.ok ? 'Reached goal' : res.noPath ? 'No route' : 'Timed out';
+      rtd.className = res.ok ? 'res-ok' : 'res-bad'; tr.appendChild(rtd);
+      [res.ok ? res.t.toFixed(1) + ' s' : '—', Math.round(res.dist) + ' cm', String(res.col)].forEach(t => {
+        const td = document.createElement('td'); td.className = 'num'; td.textContent = t; tr.appendChild(td);
+      });
+      body.appendChild(tr);
+      setTimeout(() => next(i + 1), 0);
+    };
+    setTimeout(() => next(0), 0);
+  }
+  $('btn-bench').addEventListener('click', runBenchmark);
+
+  /* ---------- export ---------- */
+  function genSketch() {
+    const pwm = clamp(Math.round(P.vmax / 80 * 255), 70, 255), turn = Math.round(pwm * 0.8);
+    const stop = Math.round(P.stop), slow = Math.round(P.stop * 2.2);
+    return `/*
+  PathPilot sensor layer, generated from the simulator settings.
+  Board:    Arduino Uno or Nano
+  Driver:   L298N (ENA/ENB take PWM)
+  Sensors:  3x HC-SR04 (left, front, right), left and right angled about 40 degrees outward
+  Behaviour matches "Sensors only" mode: slow down near obstacles, steer away from the
+  closer side, and spin toward the freer side when blocked.
+  PWM values are a starting point. Calibrate them on your own chassis.
+*/
+const uint8_t ENA = 5, IN1 = 7, IN2 = 8;    // left motor
+const uint8_t ENB = 6, IN3 = 9, IN4 = 10;   // right motor
+const uint8_t TRIG_L = 4,  ECHO_L = 11;
+const uint8_t TRIG_F = 2,  ECHO_F = 3;
+const uint8_t TRIG_R = 12, ECHO_R = 13;
+
+const int CRUISE_PWM = ${pwm};   // from ${P.vmax} cm/s in the simulator
+const int TURN_PWM   = ${turn};
+const int STOP_CM    = ${stop};
+const int SLOW_CM    = ${slow};
+const int MAX_CM     = 120;
+
+int readCm(uint8_t trig, uint8_t echo) {
+  digitalWrite(trig, LOW);  delayMicroseconds(3);
+  digitalWrite(trig, HIGH); delayMicroseconds(10);
+  digitalWrite(trig, LOW);
+  unsigned long us = pulseIn(echo, HIGH, 12000UL);
+  if (us == 0) return MAX_CM;
+  int cm = us / 58;
+  return cm > MAX_CM ? MAX_CM : cm;
+}
+
+void drive(int left, int right) {
+  digitalWrite(IN1, left  >= 0 ? HIGH : LOW);
+  digitalWrite(IN2, left  >= 0 ? LOW  : HIGH);
+  digitalWrite(IN3, right >= 0 ? HIGH : LOW);
+  digitalWrite(IN4, right >= 0 ? LOW  : HIGH);
+  analogWrite(ENA, constrain(abs(left),  0, 255));
+  analogWrite(ENB, constrain(abs(right), 0, 255));
+}
+
+void setup() {
+  const uint8_t outs[] = {ENA, IN1, IN2, ENB, IN3, IN4, TRIG_L, TRIG_F, TRIG_R};
+  for (uint8_t i = 0; i < sizeof(outs); i++) pinMode(outs[i], OUTPUT);
+  pinMode(ECHO_L, INPUT);
+  pinMode(ECHO_F, INPUT);
+  pinMode(ECHO_R, INPUT);
+  Serial.begin(115200);
+}
+
+void loop() {
+  int l = readCm(TRIG_L, ECHO_L); delay(15);
+  int f = readCm(TRIG_F, ECHO_F); delay(15);
+  int r = readCm(TRIG_R, ECHO_R); delay(15);
+
+  if (f < STOP_CM) {
+    // blocked: spin toward the side with more room
+    if (l > r) drive(-TURN_PWM, TURN_PWM);
+    else       drive(TURN_PWM, -TURN_PWM);
+    delay(120);
+    return;
+  }
+
+  float speedScale = constrain((float)(f - STOP_CM) / (SLOW_CM - STOP_CM), 0.35, 1.0);
+  int base = CRUISE_PWM * speedScale;
+  float nearL = constrain((float)(SLOW_CM - l) / SLOW_CM, 0.0, 1.0);
+  float nearR = constrain((float)(SLOW_CM - r) / SLOW_CM, 0.0, 1.0);
+  int diff = (int)(base * 0.9 * (nearL - nearR));   // positive: steer right
+  drive(base + diff, base - diff);
+}
+`;
+  }
+  function waypointsJSON() {
+    const res = planPath(grid, start.x, start.y, targets());
+    if (!res.ok) return null;
+    const pts = [], pr = v => Math.round(v * 10) / 10;
+    let acc = 0;
+    res.pts.forEach((p, i) => {
+      if (i === 0) { pts.push([pr(p.x), pr(p.y)]); return; }
+      acc += Math.hypot(p.x - res.pts[i - 1].x, p.y - res.pts[i - 1].y);
+      if (acc >= 20 || i === res.pts.length - 1) { pts.push([pr(p.x), pr(p.y)]); acc = 0; }
+    });
+    return JSON.stringify({ units: 'cm', frame: 'origin top-left, x right, y down', routeLength: Math.round(res.length), points: pts });
+  }
+  function updateExport() { $('sketch').textContent = genSketch(); }
+  let exportTimer = 0;
+  function updateExportSoon() { clearTimeout(exportTimer); exportTimer = setTimeout(updateExport, 200); }
+  async function copyText(text, label) {
+    try { await navigator.clipboard.writeText(text); toast(label + ' copied.'); return; } catch (_) { /* fall through */ }
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+    document.body.removeChild(ta);
+    if (ok) return toast(label + ' copied.');
+    if (label === 'Arduino sketch') {
+      const rng = document.createRange(); rng.selectNodeContents($('sketch'));
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rng);
+      toast('Selected. Press Ctrl+C or Cmd+C to copy.');
+    } else toast('Copy is blocked here, so the waypoints could not be copied.');
+  }
+  $('btn-copy-sketch').addEventListener('click', () => { updateExport(); copyText(genSketch(), 'Arduino sketch'); });
+  $('btn-copy-wp').addEventListener('click', () => {
+    const j = waypointsJSON();
+    if (!j) return toast('No route to export. Open a gap in the walls.');
+    copyText(j, 'Waypoints');
+  });
+
+  /* ---------- start ---------- */
+  setTool('wall');
+  readTokens(); fit();
+  loadPreset('warehouse');
+  requestAnimationFrame(frame);
+  setTimeout(runBenchmark, 500);
+})();
+</script>
+</body>
+</html>
